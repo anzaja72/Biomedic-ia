@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Role-based Access Control
+    // Note: Bootstrapped admin check for the requesting user
+    function isAdmin() {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        request.auth.token.email == 'angelzambranojaraba@gmail.com'
+      );
+    }
+
+    function isTech() {
+      return isSignedIn() && (
+        isAdmin() ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'tech'
+      );
+    }
+
+    function isAuditor() {
+      return isSignedIn() && (
+        isTech() ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'auditor'
+      );
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidUser(data) {
+      return data.uid == request.auth.uid &&
+             data.email is string && data.email.size() <= 256 &&
+             data.role in ['admin', 'tech', 'auditor'] &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 128)) &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1024));
+    }
+
+    function isValidEquipment(data) {
+      return data.name is string && data.name.size() <= 200 &&
+             data.brand is string && data.brand.size() <= 100 &&
+             data.model is string && data.model.size() <= 100 &&
+             data.series is string && data.series.size() <= 100 &&
+             data.status in ['operational', 'maintenance', 'out_of_service'] &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 100)) &&
+             (!('equipmentType' in data) || (data.equipmentType is string && data.equipmentType.size() <= 50));
+    }
+
+    function isValidSchedule(data) {
+      return data.equipmentId is string && isValidId(data.equipmentId) &&
+             data.type in ['preventive', 'corrective', 'calibration'] &&
+             data.status in ['pending', 'completed', 'overdue', 'cancelled'];
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Users Collection
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId && isValidUser(incoming());
+      allow update: if isSignedIn() && (
+        // Admin can update anything, user can only update specific fields
+        isAdmin() || (
+          request.auth.uid == userId && 
+          isValidUser(incoming()) &&
+          incoming().role == existing().role // User cannot change their own role
+        )
+      );
+    }
+
+    // 2. Equipment Collection
+    match /equipment/{equipmentId} {
+      allow read: if isSignedIn(); // All signed-in staff can read the inventory
+      allow create: if isTech() && isValidEquipment(incoming());
+      allow update: if isTech() && isValidEquipment(incoming());
+      allow delete: if isAdmin();
+
+      // Subcollection: Maintenance Records
+      match /maintenance_records/{recordId} {
+        allow read: if isSignedIn();
+        allow create: if isTech() && 
+                      incoming().techId == request.auth.uid && 
+                      incoming().equipmentId == equipmentId;
+        allow update: if isTech() && (existing().techId == request.auth.uid || isAdmin());
+        allow delete: if isAdmin();
+      }
+    }
+
+    // 3. Maintenance Schedules
+    match /maintenance_schedules/{scheduleId} {
+      allow read: if isSignedIn();
+      allow create: if isTech() && isValidSchedule(incoming());
+      allow update: if isTech() && isValidSchedule(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // 4. Checklist Templates
+    match /checklist_templates/{templateId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // 5. Trainings
+    match /trainings/{trainingId} {
+      allow read: if isSignedIn();
+      allow write: if isTech();
+    }
+
+    // 6. Test/Connection
+    match /test/connection {
+      allow read: if true;
+    }
+  }
+}

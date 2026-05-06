@@ -1,0 +1,6 @@
+{
+  "name": "SIGEB - Gestión Biomédica",
+  "description": "Sistema Integral de Gestión Biomédica para trazabilidad de equipos médicos, cronogramas de mantenimiento y cumplimiento normativo.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["Asset Management", "Maintenance Scheduling", "Training Module"]
+}

@@ -1,0 +1,123 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "System user with role-based access",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "tech", "auditor"] },
+        "photoURL": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "Equipment": {
+      "title": "Medical Equipment",
+      "description": "An asset tracked in the biomedical system",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "series": { "type": "string" },
+        "location": { "type": "string" },
+        "acquisitionDate": { "type": "string", "format": "date" },
+        "status": { "type": "string", "enum": ["operational", "maintenance", "out_of_service"] },
+        "technicalManualUrl": { "type": "string" },
+        "equipmentType": { "type": "string" },
+        "checklistTemplateId": { "type": "string" },
+        "lastMaintenanceDate": { "type": "string", "format": "date-time" },
+        "nextMaintenanceDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "brand", "model", "series", "status"]
+    },
+    "MaintenanceSchedule": {
+      "title": "Maintenance Schedule",
+      "description": "Planned maintenance task",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "equipmentId": { "type": "string" },
+        "scheduledDate": { "type": "string", "format": "date" },
+        "type": { "type": "string", "enum": ["preventive", "corrective", "calibration"] },
+        "status": { "type": "string", "enum": ["pending", "completed", "overdue", "cancelled"] },
+        "assignedTechId": { "type": "string" }
+      },
+      "required": ["equipmentId", "scheduledDate", "type", "status"]
+    },
+    "MaintenanceRecord": {
+      "title": "Maintenance Record",
+      "description": "A completed maintenance intervention with checklist results",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "equipmentId": { "type": "string" },
+        "scheduleId": { "type": "string" },
+        "techId": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "checklistResults": { "type": "array" },
+        "notes": { "type": "string" },
+        "signatureUrl": { "type": "string" },
+        "pdfUrl": { "type": "string" }
+      },
+      "required": ["equipmentId", "techId", "date", "checklistResults"]
+    },
+    "ChecklistTemplate": {
+      "title": "Checklist Template",
+      "description": "Set of verification steps for a specific equipment type",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "equipmentType": { "type": "string" },
+        "steps": { "type": "array" }
+      },
+      "required": ["name", "equipmentType", "steps"]
+    },
+    "Training": {
+      "title": "Personnel Training",
+      "description": "Record of a training session for clinical staff",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "date": { "type": "string", "format": "date-time" },
+        "trainer": { "type": "string" },
+        "attendees": { "type": "array" },
+        "attachmentUrl": { "type": "string" }
+      },
+      "required": ["title", "date", "trainer"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Individual user profiles"
+    },
+    "/equipment/{equipmentId}": {
+      "schema": "Equipment",
+      "description": "Master list of medical assets"
+    },
+    "/equipment/{equipmentId}/maintenance_records/{recordId}": {
+      "schema": "MaintenanceRecord",
+      "description": "History of interventions per equipment"
+    },
+    "/maintenance_schedules/{scheduleId}": {
+      "schema": "MaintenanceSchedule",
+      "description": "Global maintenance calendar"
+    },
+    "/checklist_templates/{templateId}": {
+      "schema": "ChecklistTemplate",
+      "description": "Reusable checklists"
+    },
+    "/trainings/{trainingId}": {
+      "schema": "Training",
+      "description": "Training event logs"
+    }
+  }
+}
