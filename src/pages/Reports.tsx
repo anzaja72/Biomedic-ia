@@ -1,116 +1,120 @@
-import React from 'react';
-import { motion } from 'motion/react';
-import { 
-  FileText, 
-  BarChart3, 
-  PieChart as PieIcon, 
-  Download, 
-  Filter,
-  CheckCircle2,
-  AlertTriangle
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FileText, Download, AlertTriangle } from 'lucide-react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import { listEquipment, listSchedules } from '../lib/dataStore';
+import { Equipment, MaintenanceSchedule } from '../types';
+import { statusLabel, typeLabel } from '../lib/labels';
+import { useAgent } from '../context/AgentContext';
 
 export default function Reports() {
-  const reports = [
-    { title: 'Informe de Gestión Mensual', type: 'Estadístico', date: '01 Abr 2026', size: '2.4 MB' },
-    { title: 'Reporte de Mantenimientos Vencidos', type: 'Auditoría', date: '28 Mar 2026', size: '1.1 MB' },
-    { title: 'Trazabilidad de Equipos de UCI', type: 'Técnico', date: '15 Mar 2026', size: '4.8 MB' },
-    { title: 'Certificados de Calibración Q1', type: 'Legal', date: '10 Mar 2026', size: '15.2 MB' },
-  ];
+  const { dataVersion, send } = useAgent();
+  const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
+
+  useEffect(() => {
+    Promise.all([listEquipment(), listSchedules()]).then(([assets, jobs]) => {
+      setEquipment(assets);
+      setSchedules(jobs);
+    });
+  }, [dataVersion]);
+
+  const overdue = schedules.filter((item) => item.status === 'overdue');
+  const completed = schedules.filter((item) => item.status === 'completed').length;
+  const compliance = schedules.length ? Math.round((completed / schedules.length) * 100) : 100;
+
+  const download = (kind: 'management' | 'inventory' | 'overdue') => {
+    const doc = new jsPDF() as any;
+    doc.setFontSize(16);
+    const title =
+      kind === 'inventory' ? 'Inventario biomédico' : kind === 'overdue' ? 'Mantenimientos vencidos' : 'Informe de gestión';
+    doc.text(title, 14, 18);
+
+    if (kind === 'inventory') {
+      autoTable(doc, {
+        startY: 26,
+        head: [['Equipo', 'Serie', 'Ubicación', 'Estado']],
+        body: equipment.map((item) => [item.name, item.series, item.location, statusLabel(item.status)]),
+      });
+    } else if (kind === 'overdue') {
+      autoTable(doc, {
+        startY: 26,
+        head: [['Equipo', 'Tipo', 'Fecha']],
+        body: overdue.map((item) => [
+          item.equipmentName || item.equipmentId,
+          typeLabel(item.type),
+          item.scheduledDate.slice(0, 10),
+        ]),
+      });
+    } else {
+      autoTable(doc, {
+        startY: 26,
+        head: [['Indicador', 'Valor']],
+        body: [
+          ['Equipos', String(equipment.length)],
+          ['Operativos', String(equipment.filter((item) => item.status === 'operational').length)],
+          ['Fuera de servicio', String(equipment.filter((item) => item.status === 'out_of_service').length)],
+          ['Órdenes realizadas', String(completed)],
+          ['Órdenes vencidas', String(overdue.length)],
+          ['Cumplimiento', `${compliance}%`],
+        ],
+      });
+    }
+    doc.save(`${kind}.pdf`);
+  };
 
   return (
     <div className="space-y-8">
       <div>
-        <h2 className="text-2xl font-bold tracking-tight">Reportes y Auditoría</h2>
-        <p className="text-sm text-[#8E9299]">Generación de informes inalterables para entes reguladores</p>
+        <h2 className="text-2xl font-bold tracking-tight">Reportes</h2>
+        <p className="text-sm text-slate-400">Genera informes con los datos actuales del servicio.</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-[#141414] text-white p-8 rounded-3xl col-span-1 md:col-span-2 relative overflow-hidden">
-          <div className="relative z-10">
-            <h3 className="text-xl font-bold mb-2">Generar Nuevo Reporte</h3>
-            <p className="text-white/60 text-sm mb-8 max-w-sm">
-              Seleccione el tipo de informe y el rango de fechas para procesar los datos de trazabilidad.
-            </p>
-            <div className="flex flex-wrap gap-3">
-              <button className="px-6 py-2 bg-white text-[#141414] rounded-xl text-sm font-bold hover:bg-white/90 transition-all">
-                Mantenimiento Anual
-              </button>
-              <button className="px-6 py-2 bg-white/10 text-white rounded-xl text-sm font-bold hover:bg-white/20 transition-all border border-white/10">
-                Indicadores KPI
-              </button>
-            </div>
-          </div>
-          <div className="absolute right-[-20px] bottom-[-20px] opacity-10 text-white">
-            <BarChart3 size={200} />
+        <div className="glass p-8 md:col-span-2">
+          <h3 className="text-xl font-bold mb-2">Descargar informe</h3>
+          <p className="text-slate-400 text-sm mb-6">Elige el tipo de reporte o pídeselo al asistente.</p>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => download('management')} className="px-5 py-2 bg-blue-600 rounded-xl text-sm font-bold">Gestión</button>
+            <button onClick={() => download('inventory')} className="px-5 py-2 glass text-sm font-bold">Inventario</button>
+            <button onClick={() => download('overdue')} className="px-5 py-2 glass text-sm font-bold">Vencidos</button>
+            <button onClick={() => send('Arma un informe de gestión')} className="px-5 py-2 glass text-sm font-bold">Pedir al asistente</button>
           </div>
         </div>
-
-        <div className="bg-white border border-[#E5E5E5] p-8 rounded-3xl flex flex-col items-center justify-center text-center">
-          <div className="w-16 h-16 bg-green-50 text-green-600 rounded-full flex items-center justify-center mb-4">
-            <CheckCircle2 size={32} />
-          </div>
-          <h4 className="font-bold mb-1">Estado de Auditoría</h4>
-          <p className="text-xs text-[#8E9299] mb-4">98.5% de cumplimiento normativo este trimestre</p>
-          <div className="w-full bg-gray-100 h-1 rounded-full overflow-hidden">
-            <div className="bg-green-500 h-full w-[98.5%]" />
-          </div>
+        <div className="glass p-8 text-center">
+          <p className="text-sm text-slate-400 mb-2">Cumplimiento de órdenes</p>
+          <p className="text-4xl font-bold">{compliance}%</p>
+          <p className="text-xs text-slate-500 mt-2">{completed} de {schedules.length} realizadas</p>
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl border border-[#E5E5E5] overflow-hidden">
-        <div className="p-6 border-b border-[#E5E5E5] flex items-center justify-between">
-          <h3 className="font-bold flex items-center gap-2">
-            <FileText size={20} className="text-[#8E9299]" />
-            Repositorio de Documentos
-          </h3>
-          <button className="p-2 hover:bg-gray-50 rounded-lg">
-            <Filter size={18} className="text-[#8E9299]" />
-          </button>
+      <div className="glass overflow-hidden">
+        <div className="p-6 border-b border-white/10 flex items-center gap-2 font-bold">
+          <FileText size={18} /> Informes disponibles
         </div>
-        <div className="divide-y divide-[#F5F5F5]">
-          {reports.map((report, i) => (
-            <motion.div 
-              key={i}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: i * 0.1 }}
-              className="p-6 flex items-center justify-between hover:bg-gray-50 transition-colors"
-            >
-              <div className="flex items-center gap-4">
-                 <div className="p-3 bg-red-50 text-red-500 rounded-xl">
-                   <FileText size={20} />
-                 </div>
-                 <div>
-                   <p className="text-sm font-bold">{report.title}</p>
-                   <p className="text-[10px] text-[#8E9299] uppercase tracking-widest">{report.type} • {report.date}</p>
-                 </div>
-              </div>
-              <div className="flex items-center gap-6">
-                <span className="text-xs text-[#8E9299] font-mono">{report.size}</span>
-                <button className="p-2 border border-[#E5E5E5] rounded-xl hover:bg-white hover:border-[#141414] transition-all">
-                  <Download size={18} />
-                </button>
-              </div>
-            </motion.div>
-          ))}
-        </div>
+        {[
+          { title: 'Informe de gestión', action: () => download('management') },
+          { title: 'Inventario completo', action: () => download('inventory') },
+          { title: 'Mantenimientos vencidos', action: () => download('overdue') },
+        ].map((report) => (
+          <div key={report.title} className="p-5 flex items-center justify-between border-b border-white/5">
+            <p className="text-sm font-bold">{report.title}</p>
+            <button onClick={report.action} className="p-2 glass">
+              <Download size={16} />
+            </button>
+          </div>
+        ))}
       </div>
 
-      <div className="p-8 bg-red-50 border border-red-100 rounded-3xl flex items-start gap-6">
-        <div className="p-3 bg-white rounded-2xl text-red-500 shadow-sm">
-          <AlertTriangle size={24} />
+      {overdue.length > 0 && (
+        <div className="glass bg-red-500/5 border-red-500/20 p-6 flex items-start gap-4">
+          <AlertTriangle className="text-red-400" />
+          <div>
+            <h3 className="font-bold mb-1">Hay {overdue.length} mantenimiento(s) vencido(s)</h3>
+            <p className="text-sm text-slate-300">Atiéndelos desde el cronograma o pide al asistente que te liste los equipos.</p>
+          </div>
         </div>
-        <div>
-          <h3 className="text-red-900 font-bold mb-1">Acción Requerida</h3>
-          <p className="text-sm text-red-800 leading-relaxed max-w-2xl">
-            Se han detectado 3 equipos con mantenimiento preventivo vencido hace más de 15 días. Es necesario generar una alerta de seguridad del paciente y programar intervención inmediata para cumplir con la trazabilidad normativa.
-          </p>
-          <button className="mt-4 px-6 py-2 bg-red-600 text-white rounded-xl text-xs font-bold hover:bg-red-700 transition-colors">
-            Gestionar Alertas
-          </button>
-        </div>
-      </div>
+      )}
     </div>
   );
 }

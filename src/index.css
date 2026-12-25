@@ -29,6 +29,14 @@
 .status-maintenance { @apply bg-red-500 shadow-[0_0_8px_#ef4444]; }
 .status-alert { @apply bg-amber-500 shadow-[0_0_8px_#f59e0b]; }
 
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255,255,255,0.15);
+  border-radius: 999px;
+}
+
 .animate-in {
   animation: fadeIn 0.5s ease-out;
 }
