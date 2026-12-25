@@ -1,187 +1,211 @@
-import React, { useState, useEffect } from 'react';
-import { collection, query, getDocs, orderBy, where } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { motion } from 'motion/react';
-import { 
-  Calendar as CalendarIcon, 
-  ChevronLeft, 
-  ChevronRight, 
-  Plus, 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle,
-  Wrench,
-  Search,
-  Filter
-} from 'lucide-react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isToday, addMonths, subMonths } from 'date-fns';
-import { es } from 'date-fns/locale';
-import { MaintenanceSchedule } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { Plus, Clock, CheckCircle2, AlertCircle, Wrench, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { Equipment, MaintenanceSchedule } from '../types';
+import { createSchedule, listEquipment, listSchedules } from '../lib/dataStore';
+import { statusLabel, typeLabel } from '../lib/labels';
+import { useAgent } from '../context/AgentContext';
 
 export default function Maintenance() {
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const { dataVersion, bumpData, send } = useAgent();
   const [schedules, setSchedules] = useState<MaintenanceSchedule[]>([]);
+  const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({
+    equipmentId: '',
+    type: 'preventive' as MaintenanceSchedule['type'],
+    scheduledDate: new Date().toISOString().slice(0, 10),
+  });
 
   useEffect(() => {
-    fetchSchedules();
-  }, [currentDate]);
+    fetchData();
+  }, [dataVersion]);
 
-  async function fetchSchedules() {
+  async function fetchData() {
     setLoading(true);
     try {
-      // For demo, we might fetch a range. Realistically we fetch per month or year.
-      const q = query(collection(db, 'maintenance_schedules'));
-      const snap = await getDocs(q).catch(e => handleFirestoreError(e, OperationType.LIST, 'maintenance_schedules'));
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as MaintenanceSchedule));
-      setSchedules(data);
+      const [jobs, assets] = await Promise.all([listSchedules(), listEquipment()]);
+      setSchedules(jobs);
+      setEquipment(assets);
     } catch (error) {
-      console.error("Error fetching schedules:", error);
+      console.error('Error fetching schedules:', error);
     } finally {
       setLoading(false);
     }
   }
 
-  const nextMonth = () => setCurrentDate(addMonths(currentDate, 1));
-  const prevMonth = () => setCurrentDate(subMonths(currentDate, 1));
+  const rows = useMemo(() => {
+    return schedules
+      .map((item) => {
+        const asset = equipment.find((eq) => eq.id === item.equipmentId);
+        return {
+          ...item,
+          equipmentName: item.equipmentName || asset?.name || 'Equipo',
+          location: asset?.location || 'Sin ubicación',
+        };
+      })
+      .filter((item) => {
+        const matchesSearch = `${item.equipmentName} ${item.location}`.toLowerCase().includes(search.toLowerCase());
+        const matchesStatus = statusFilter === 'all' ? true : item.status === statusFilter;
+        return matchesSearch && matchesStatus;
+      })
+      .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+  }, [schedules, equipment, search, statusFilter]);
 
-  const getStatusIcon = (status: string) => {
-    switch(status) {
-      case 'completed': return <CheckCircle2 size={16} className="text-green-500" />;
-      case 'overdue': return <AlertCircle size={16} className="text-red-500" />;
-      case 'pending': return <Clock size={16} className="text-yellow-500" />;
-      default: return <Wrench size={16} className="text-blue-500" />;
-    }
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const asset = equipment.find((item) => item.id === form.equipmentId);
+    if (!asset) return;
+    await createSchedule({
+      equipmentId: asset.id,
+      equipmentName: asset.name,
+      scheduledDate: new Date(form.scheduledDate).toISOString(),
+      type: form.type,
+      status: 'pending',
+    });
+    setOpen(false);
+    bumpData();
   };
 
-  const getStatusLabel = (status: string) => {
-    switch(status) {
-      case 'completed': return 'Realizado';
-      case 'overdue': return 'Vencido';
-      case 'pending': return 'Programado';
-      default: return status;
-    }
+  const statusIcon = (status: string) => {
+    if (status === 'completed') return <CheckCircle2 size={16} className="text-green-400" />;
+    if (status === 'overdue') return <AlertCircle size={16} className="text-red-400" />;
+    return <Clock size={16} className="text-amber-400" />;
   };
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Cronograma de Mantenimiento</h2>
-          <p className="text-sm text-[#8E9299]">Planificación y seguimiento de intervenciones técnicas</p>
+          <h2 className="text-2xl font-bold tracking-tight">Mantenimiento</h2>
+          <p className="text-sm text-slate-400">Consulta, programa y ejecuta órdenes de trabajo.</p>
         </div>
         <div className="flex gap-2">
-          <button className="flex items-center gap-2 px-4 py-2 border border-[#E5E5E5] bg-white rounded-lg text-sm font-semibold hover:bg-gray-50 transition-colors">
-            Generar Cronograma Anual
+          <button onClick={() => send('Programa un mantenimiento preventivo para la próxima semana')} className="px-4 py-2 glass text-sm font-bold">
+            Pedir al asistente
           </button>
-          <button className="flex items-center gap-2 px-4 py-2 bg-[#141414] text-white rounded-lg text-sm font-semibold hover:bg-black transition-colors">
-            <Plus size={18} /> Nueva Tarea
+          <button onClick={() => setOpen(true)} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-2xl text-sm font-bold">
+            <Plus size={18} /> Nueva orden
           </button>
         </div>
       </div>
 
-      {/* Calendar Controls */}
-      <div className="flex flex-col md:flex-row gap-4 items-center justify-between bg-white p-4 rounded-2xl border border-[#E5E5E5] shadow-sm">
-        <div className="flex items-center gap-4">
-          <button onClick={prevMonth} className="p-2 hover:bg-gray-50 rounded-full transition-colors text-[#8E9299] hover:text-[#141414]">
-            <ChevronLeft size={24} />
-          </button>
-          <div className="flex flex-col items-center min-w-[150px]">
-             <span className="text-xs font-bold uppercase tracking-widest text-[#8E9299]">
-               {format(currentDate, 'yyyy')}
-             </span>
-             <h3 className="text-lg font-bold capitalize">
-               {format(currentDate, 'MMMM', { locale: es })}
-             </h3>
-          </div>
-          <button onClick={nextMonth} className="p-2 hover:bg-gray-50 rounded-full transition-colors text-[#8E9299] hover:text-[#141414]">
-            <ChevronRight size={24} />
-          </button>
+      <div className="flex flex-col md:flex-row gap-3">
+        <div className="relative flex-1">
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Buscar equipo..."
+            className="w-full pl-10 pr-4 py-3 glass rounded-2xl text-sm text-white outline-none"
+          />
         </div>
-
-        <div className="flex items-center gap-2 w-full md:w-auto mt-4 md:mt-0">
-           <div className="relative flex-1 md:w-64">
-             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#8E9299]" />
-             <input 
-               type="text" 
-               placeholder="Buscar equipo..." 
-               className="w-full pl-10 pr-4 py-2 rounded-xl border border-[#E5E5E5] text-sm focus:outline-none focus:ring-2 focus:ring-black/5"
-             />
-           </div>
-           <button className="p-2 border border-[#E5E5E5] rounded-xl text-[#8E9299] hover:bg-gray-50">
-             <Filter size={20} />
-           </button>
-        </div>
+        <select
+          value={statusFilter}
+          onChange={(event) => setStatusFilter(event.target.value)}
+          className="px-4 py-3 glass rounded-2xl text-sm text-white"
+        >
+          <option className="bg-[#0f172a]" value="all">Todos</option>
+          <option className="bg-[#0f172a]" value="overdue">Vencidos</option>
+          <option className="bg-[#0f172a]" value="pending">Programados</option>
+          <option className="bg-[#0f172a]" value="completed">Realizados</option>
+        </select>
       </div>
 
-      {/* Tasks List */}
       <div className="grid grid-cols-1 gap-4">
         {loading ? (
-          Array(4).fill(0).map((_, i) => (
-            <div key={i} className="h-24 bg-white rounded-2xl border border-[#E5E5E5] animate-pulse" />
-          ))
-        ) : schedules.length > 0 ? (
-          schedules.map((task, i) => (
+          Array(4).fill(0).map((_, index) => <div key={index} className="h-24 glass animate-pulse" />)
+        ) : rows.length > 0 ? (
+          rows.map((task, index) => (
             <motion.div
               key={task.id}
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.05 }}
-              className="group bg-white p-1 rounded-2xl border border-[#E5E5E5] hover:border-[#141414] hover:shadow-lg hover:shadow-black/5 transition-all"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: index * 0.03 }}
+              className="glass p-4 flex items-center gap-4"
             >
-              <div className="p-4 flex items-center gap-4">
-                <div className="flex flex-col items-center justify-center w-16 h-16 rounded-xl bg-[#F5F5F5] group-hover:bg-[#141414] group-hover:text-white transition-colors">
-                  <span className="text-[10px] font-bold uppercase">{format(new Date(task.scheduledDate), 'MMM')}</span>
-                  <span className="text-xl font-bold">{format(new Date(task.scheduledDate), 'dd')}</span>
-                </div>
-                
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                      task.type === 'preventive' ? 'bg-blue-50 text-blue-600' : 'bg-red-50 text-red-600'
-                    }`}>
-                      {task.type}
-                    </span>
-                    <span className="text-[10px] text-[#8E9299] flex items-center gap-1 italic">
-                      {getStatusIcon(task.status)} {getStatusLabel(task.status)}
-                    </span>
-                  </div>
-                  <h4 className="text-base font-bold truncate">Monitor Multiparámetros IntelliVue MP40</h4>
-                  <p className="text-xs text-[#8E9299]">Ubicación: Unidad de Cuidados Intensivos • ID: MON-UCI-204</p>
-                </div>
-
-                <div className="hidden sm:flex flex-col items-end gap-2 pr-4 text-right">
-                  <p className="text-xs font-bold text-[#141414]">Asignado a:</p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-medium text-[#8E9299]">Ing. Carlos Ruiz</span>
-                    <div className="w-6 h-6 rounded-full bg-[#E5E5E5] flex items-center justify-center text-[10px] font-bold">CR</div>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <Link 
-                    to={`/maintenance/run/${task.id}`}
-                    className="p-3 bg-[#F5F5F5] hover:bg-[#141414] hover:text-white rounded-xl transition-all"
-                    title="Ejecutar Mantenimiento"
-                  >
-                    <Wrench size={20} />
-                  </Link>
-                </div>
+              <div className="flex flex-col items-center justify-center w-16 h-16 rounded-xl bg-white/5">
+                <span className="text-[10px] font-bold uppercase text-slate-400">{task.scheduledDate.slice(5, 7)}</span>
+                <span className="text-xl font-bold">{task.scheduledDate.slice(8, 10)}</span>
               </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1 text-xs">
+                  <span className="px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 font-bold">{typeLabel(task.type)}</span>
+                  <span className="flex items-center gap-1 text-slate-400">
+                    {statusIcon(task.status)} {statusLabel(task.status)}
+                  </span>
+                </div>
+                <h4 className="text-base font-bold truncate">{task.equipmentName}</h4>
+                <p className="text-xs text-slate-400">{task.location}</p>
+              </div>
+              {task.status !== 'completed' && (
+                <Link
+                  to={`/maintenance/run/${task.id}`}
+                  className="p-3 bg-white/5 hover:bg-blue-600 rounded-xl"
+                  title="Ejecutar mantenimiento"
+                >
+                  <Wrench size={20} />
+                </Link>
+              )}
             </motion.div>
           ))
         ) : (
-          <div className="py-20 bg-white rounded-2xl border border-dashed border-[#E5E5E5] flex flex-col items-center justify-center text-center">
-            <div className="p-4 bg-gray-50 rounded-full mb-4">
-              <CalendarIcon size={32} className="text-[#8E9299]" />
-            </div>
-            <h3 className="text-lg font-bold">No hay tareas programadas</h3>
-            <p className="text-[#8E9299] text-sm">Todo está al día para este mes.</p>
+          <div className="py-20 glass flex flex-col items-center justify-center text-center">
+            <h3 className="text-lg font-bold">No hay órdenes con ese filtro</h3>
+            <p className="text-slate-400 text-sm">Crea una orden o pide al asistente que la programe.</p>
           </div>
         )}
       </div>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="fixed inset-0 bg-black/70 z-50" onClick={() => setOpen(false)} />
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="fixed left-1/2 top-1/2 z-[60] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 glass bg-[#0f172a] p-8">
+              <div className="flex justify-between mb-6">
+                <h3 className="text-xl font-bold">Nueva orden</h3>
+                <button onClick={() => setOpen(false)}><X size={20} /></button>
+              </div>
+              <form onSubmit={handleCreate} className="space-y-4">
+                <select
+                  required
+                  value={form.equipmentId}
+                  onChange={(event) => setForm({ ...form, equipmentId: event.target.value })}
+                  className="w-full px-4 py-3 glass rounded-2xl text-sm text-white"
+                >
+                  <option className="bg-[#0f172a]" value="">Selecciona un equipo</option>
+                  {equipment.map((item) => (
+                    <option className="bg-[#0f172a]" key={item.id} value={item.id}>
+                      {item.name} · {item.series}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={form.type}
+                  onChange={(event) => setForm({ ...form, type: event.target.value as MaintenanceSchedule['type'] })}
+                  className="w-full px-4 py-3 glass rounded-2xl text-sm text-white"
+                >
+                  <option className="bg-[#0f172a]" value="preventive">Preventivo</option>
+                  <option className="bg-[#0f172a]" value="corrective">Correctivo</option>
+                  <option className="bg-[#0f172a]" value="calibration">Calibración</option>
+                </select>
+                <input
+                  type="date"
+                  required
+                  value={form.scheduledDate}
+                  onChange={(event) => setForm({ ...form, scheduledDate: event.target.value })}
+                  className="w-full px-4 py-3 glass rounded-2xl text-sm text-white"
+                />
+                <button className="w-full py-3 bg-blue-600 rounded-2xl font-bold">Guardar orden</button>
+              </form>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

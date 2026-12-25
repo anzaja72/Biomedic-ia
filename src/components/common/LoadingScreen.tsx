@@ -4,22 +4,17 @@ import { Activity } from 'lucide-react';
 
 export default function LoadingScreen() {
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-[#F5F5F5]">
+    <div className="flex flex-col items-center justify-center min-h-screen bg-[#0f172a] text-white">
       <motion.div
-        animate={{ scale: [1, 1.2, 1], rotate: 360 }}
-        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-        className="text-[#141414]"
+        animate={{ scale: [1, 1.15, 1] }}
+        transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+        className="text-blue-400"
       >
-        <Activity size={64} />
+        <Activity size={56} />
       </motion.div>
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.5 }}
-        className="mt-4 font-mono text-xs uppercase tracking-widest text-[#8E9299]"
-      >
-        SIGEB: Sistema de Gestión Biomédica
-      </motion.p>
+      <p className="mt-4 text-xs uppercase tracking-widest text-slate-400">
+        Cargando SIGEB
+      </p>
     </div>
   );
 }
